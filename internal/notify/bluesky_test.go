@@ -233,10 +233,8 @@ func TestBlueskySkipsResigningOnlyChanges(t *testing.T) {
 	}
 }
 
-// TestBlueskyNotifyShowsSerialTransition は SOA serial の遷移がタイトル行に載ることを
-// notifier 経由 (Notify) で検証する。過去のバグでは diff.Substantive で SOA を落としてから
-// FormatPosts に渡していたため、BlueSky 投稿だけ serial がタイトルに出なかった。
-func TestBlueskyNotifyShowsSerialTransition(t *testing.T) {
+// TestBlueskyNotifyCompactZonePost は X と同じ簡潔な本文が API に渡ることを検証する。
+func TestBlueskyNotifyCompactZonePost(t *testing.T) {
 	var texts []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
@@ -264,17 +262,14 @@ func TestBlueskyNotifyShowsSerialTransition(t *testing.T) {
 		MaxPostChars: 300,
 	})
 
-	changes := append(resigningChanges(4),
-		diff.Change{Kind: diff.ChangeAdded, Name: "newgtld.", Type: "NS", NewRData: "ns1.newgtld."},
-	)
-	if err := n.Notify(context.Background(), changes); err != nil {
+	if err := n.Notify(context.Background(), compactZonePostChanges()); err != nil {
 		t.Fatalf("Notify() error = %v", err)
 	}
-	if len(texts) == 0 {
-		t.Fatal("createRecord was not called")
+	if len(texts) != 1 {
+		t.Fatalf("got %d posts, want 1", len(texts))
 	}
-	if want := "2026072501 -> 2026072502 changes"; !strings.HasPrefix(texts[0], want) {
-		t.Errorf("post should start with %q, got:\n%s", want, texts[0])
+	if texts[0] != wantCompactZonePost {
+		t.Errorf("post = %q, want %q", texts[0], wantCompactZonePost)
 	}
 }
 

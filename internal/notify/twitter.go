@@ -105,50 +105,30 @@ func (tw *TwitterNotifier) Name() string {
 	return "twitter"
 }
 
+func (tw *TwitterNotifier) formatOptions() FormatOptions {
+	return socialFormatOptions(tweetMaxLen, tw.maxPosts, true)
+}
+
 // Notify は X に変更内容をツイートする。
 // X の重み付き文字数で280文字に収まるパーツに分割し、番号を付けて順に連投する。
 // 実質的な変更がない (再署名のみの) 場合は何も投稿しない。
-//
-// X の 280 字制限は厳しいので、概要ブロックから serial 行と re-signing 行を省いて
-// 文字数を節約する (CompactOverview=true)。Slack / BlueSky のような上限が緩い
-// notifier では serial / re-signing を残している。
 func (tw *TwitterNotifier) Notify(ctx context.Context, changes []diff.Change) error {
-	posts := FormatPosts(changes, FormatOptions{
-		MaxLen:          tweetMaxLen,
-		MaxParts:        tw.maxPosts,
-		Numbering:       true,
-		Weighted:        true,
-		CompactOverview: true,
-	})
+	posts := FormatPosts(changes, tw.formatOptions())
 	_, err := tw.postPosts(ctx, posts, "post tweet")
 	return err
 }
 
 // NotifyAnchors は root anchors の変更を X にツイートする。
-// X の 280 字制限に合わせて serial / re-signing 行を省いた圧縮概要を使う。
 func (tw *TwitterNotifier) NotifyAnchors(ctx context.Context, changes []diff.Change) error {
-	posts := FormatPosts(changes, anchorFormatOptions(FormatOptions{
-		MaxLen:          tweetMaxLen,
-		MaxParts:        tw.maxPosts,
-		Numbering:       true,
-		Weighted:        true,
-		CompactOverview: true,
-	}))
+	posts := FormatPosts(changes, anchorFormatOptions(tw.formatOptions()))
 	_, err := tw.postPosts(ctx, posts, "post anchor tweet")
 	return err
 }
 
 // NotifyTLDs は TLD リストの変更を X にツイートする。
-// X の 280 字制限に合わせて serial / re-signing 行を省いた圧縮概要を使う。
 // 最後のツイートに、追加・削除された TLD の WHOIS 情報をリプライとして連投する。
 func (tw *TwitterNotifier) NotifyTLDs(ctx context.Context, changes []diff.Change, infos map[string]whois.Info) error {
-	posts := FormatPosts(changes, tldFormatOptions(FormatOptions{
-		MaxLen:          tweetMaxLen,
-		MaxParts:        tw.maxPosts,
-		Numbering:       true,
-		Weighted:        true,
-		CompactOverview: true,
-	}))
+	posts := FormatPosts(changes, tldFormatOptions(tw.formatOptions()))
 
 	lastID, err := tw.postPosts(ctx, posts, "post TLD tweet")
 	if err != nil {
