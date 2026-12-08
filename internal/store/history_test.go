@@ -182,6 +182,55 @@ func TestHistoryListEmptyDir(t *testing.T) {
 	}
 }
 
+func TestHistoryListRejectsIndexWithSameCountButDifferentIDs(t *testing.T) {
+	dir := t.TempDir()
+	h := NewHistory(dir)
+	first := NewEntry(time.Unix(1, 0), "0", "1", testChanges())
+	second := NewEntry(time.Unix(2, 0), "1", "2", testChanges())
+	if err := h.Append(first); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(h.dir, first.ID+".json")); err != nil {
+		t.Fatal(err)
+	}
+	data, err := json.Marshal(second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(h.dir, second.ID+".json"), data, 0644); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := NewHistory(dir).List()
+	if err != nil || len(entries) != 1 || entries[0].ID != second.ID {
+		t.Fatalf("List() = %+v, %v; want only %s", entries, err, second.ID)
+	}
+}
+
+func TestHistoryIndexAcceptsPreviousIDsOnAppend(t *testing.T) {
+	h := NewHistory(t.TempDir())
+	first := NewEntry(time.Unix(1, 0), "0", "1", testChanges())
+	second := NewEntry(time.Unix(2, 0), "1", "2", testChanges())
+	if err := h.Append(first); err != nil {
+		t.Fatal(err)
+	}
+	// Append validates the previous index against the IDs after publishing a file.
+	entries, ok := h.readIndexForIDs([]string{second.ID, first.ID}, second.ID)
+	if !ok || len(entries) != 1 || entries[0].ID != first.ID {
+		t.Fatalf("previous index = %+v, %v; want only %s", entries, ok, first.ID)
+	}
+	if err := h.Append(second); err != nil {
+		t.Fatal(err)
+	}
+	second.Summary.Total = 99
+	if err := h.Append(second); err != nil {
+		t.Fatal(err)
+	}
+	entries, ok = h.readIndexForIDs([]string{second.ID, first.ID}, "")
+	if !ok || len(entries) != 2 || entries[0].ID != second.ID || entries[0].Summary.Total != 99 || entries[1].ID != first.ID {
+		t.Fatalf("updated index = %+v, %v; want updated %s followed by %s", entries, ok, second.ID, first.ID)
+	}
+}
+
 func TestHistoryAppendLeavesNoTempFiles(t *testing.T) {
 	dir := t.TempDir()
 	h := NewHistory(dir)

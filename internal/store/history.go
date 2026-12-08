@@ -162,11 +162,9 @@ func NewEntry(detectedAt time.Time, oldSerial, newSerial string, changes []diff.
 type History struct {
 	dir string
 
-	mu         sync.RWMutex
-	cached     []Entry
-	cachedErr  error
-	cachedMod  time.Time
-	cachedSize int // キャッシュ時のファイル数（削除検知用）
+	mu        sync.RWMutex
+	cached    []Entry
+	cachedMod time.Time
 }
 
 // entryHeader は List 用の軽量デコード構造体。Changes を含まないため
@@ -235,9 +233,6 @@ func (h *History) Append(e Entry) error {
 	// 念のため明示的にクリアして次回 List で再読込させる。
 	h.mu.Lock()
 	h.cached = nil
-	h.cachedErr = nil
-	h.cachedMod = time.Time{}
-	h.cachedSize = 0
 	h.mu.Unlock()
 	// インデックスを非同期で更新せず同期で更新する（失敗しても List はフォールバック可能）。
 	_ = h.updateIndex(e)
@@ -249,104 +244,51 @@ func (h *History) Append(e Entry) error {
 //
 // 性能: 一覧 API では Summary のみ必要で Changes (数千件) は不要。
 // そのため header のみをデコードし、Changes のパースをスキップする。
-// さらに `.index.json` による永続インデックスとインメモリキャッシュで
-// 連続リクエストでのファイル I/O を回避する。
+// Append が更新する `.index.json` を利用し、連続リクエストでは
+// インメモリキャッシュで履歴ファイルの読み込みを回避する。
 func (h *History) List() ([]Entry, error) {
-	// キャッシュヒット判定。ディレクトリが存在しない場合はキャッシュしない。
-	if entries, err, ok := h.cachedList(); ok {
-		return cloneEntries(entries), err
+	// 読み込み前の mtime に紐づけ、走査中に発生した変更を見落とさない。
+	info, err := os.Stat(h.dir)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("stat history dir: %w", err)
 	}
-
-	// 永続インデックスを試す。存在し、ファイル数と一致すればそれを使う。
-	if entries, ok := h.readIndexIfValid(); ok {
-		h.storeCache(entries, nil, nil)
-		return cloneEntries(entries), nil
+	mod := info.ModTime()
+	h.mu.RLock()
+	cached := h.cached
+	hit := cached != nil && h.cachedMod.Equal(mod)
+	h.mu.RUnlock()
+	if hit {
+		return cloneEntries(cached), nil
 	}
-
-	files, err := os.ReadDir(h.dir)
+	ids, err := h.entryIDs()
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return nil, nil
 		}
 		return nil, fmt.Errorf("read history dir: %w", err)
 	}
-
-	// 有効な ID のファイル名のみ抽出し、ソートしてから読み込む。
-	// ファイル名自体が ID なので辞書降順 = 時系列降順。
-	ids := make([]string, 0, len(files))
-	for _, f := range files {
-		id, isJSON := strings.CutSuffix(f.Name(), ".json")
-		if f.IsDir() || !isJSON || !idPattern.MatchString(id) {
-			continue
-		}
-		ids = append(ids, id)
+	entries, ok := h.readIndexForIDs(ids, "")
+	if !ok {
+		entries = h.readHeaders(ids)
 	}
-	sort.Slice(ids, func(i, j int) bool { return ids[i] > ids[j] })
-
-	entries := make([]Entry, 0, len(ids))
-	for _, id := range ids {
-		e, err := h.readEntryHeader(id)
-		if err != nil {
-			continue
-		}
-		entries = append(entries, e)
-	}
-
-	h.storeCache(entries, nil, files)
-	// インデックスが無かった場合は再構築しておく（次回から高速）。
-	if len(entries) > 0 {
-		_ = h.writeIndex(entries)
+	// 読めない履歴が修復されたとき再試行できるよう、不完全な一覧はキャッシュしない。
+	if len(entries) == len(ids) {
+		h.mu.Lock()
+		h.cached = entries
+		h.cachedMod = mod
+		h.mu.Unlock()
 	}
 	return cloneEntries(entries), nil
 }
 
-func (h *History) cachedList() ([]Entry, error, bool) {
-	h.mu.RLock()
-	defer h.mu.RUnlock()
-	if h.cached == nil && h.cachedErr == nil {
-		return nil, nil, false
-	}
-	info, err := os.Stat(h.dir)
-	if err != nil {
-		return nil, nil, false
-	}
-	mod := info.ModTime()
-	if !mod.Equal(h.cachedMod) {
-		return nil, nil, false
-	}
-	// mtime が同じならヒットとみなす（Append で明示的 invalidate するので十分）。
-	return h.cached, h.cachedErr, true
-}
-
-func (h *History) storeCache(entries []Entry, cachedErr error, files []os.DirEntry) {
-	info, err := os.Stat(h.dir)
-	if err != nil {
-		return
-	}
-	validCount := len(entries)
-	if files != nil {
-		// 可能なら正確なファイル数を数えるが、なくても entries 長さで代替。
-		c := 0
-		for _, f := range files {
-			if id, ok := strings.CutSuffix(f.Name(), ".json"); ok && !f.IsDir() && idPattern.MatchString(id) {
-				c++
-			}
-		}
-		if c != 0 {
-			validCount = c
-		}
-	}
-	h.mu.Lock()
-	h.cached = cloneEntries(entries)
-	h.cachedErr = cachedErr
-	h.cachedMod = info.ModTime()
-	h.cachedSize = validCount
-	h.mu.Unlock()
-}
-
 func (h *History) indexPath() string { return filepath.Join(h.dir, indexFileName) }
 
-func (h *History) readIndexIfValid() ([]Entry, bool) {
+// readIndexForIDs checks that the index covers the observed files. For Append,
+// replacing is the newly written ID: its header comes from the caller instead.
+func (h *History) readIndexForIDs(ids []string, replacing string) ([]Entry, bool) {
 	data, err := os.ReadFile(h.indexPath())
 	if err != nil {
 		return nil, false
@@ -355,22 +297,20 @@ func (h *History) readIndexIfValid() ([]Entry, bool) {
 	if err := json.Unmarshal(data, &headers); err != nil {
 		return nil, false
 	}
-	// ディレクトリのファイル数と一致するか簡易検証。不一致なら再構築が必要。
-	files, err := os.ReadDir(h.dir)
-	if err != nil {
-		return nil, false
+	wanted := make(map[string]struct{}, len(ids))
+	for _, id := range ids {
+		wanted[id] = struct{}{}
 	}
-	validCount := 0
-	for _, f := range files {
-		if id, ok := strings.CutSuffix(f.Name(), ".json"); ok && !f.IsDir() && idPattern.MatchString(id) && f.Name() != indexFileName {
-			validCount++
-		}
-	}
-	if len(headers) != validCount {
-		return nil, false
-	}
+	delete(wanted, replacing)
 	entries := make([]Entry, 0, len(headers))
 	for _, hdr := range headers {
+		if replacing != "" && hdr.ID == replacing {
+			continue
+		}
+		if _, ok := wanted[hdr.ID]; !ok {
+			return nil, false
+		}
+		delete(wanted, hdr.ID)
 		entries = append(entries, Entry{
 			ID:         hdr.ID,
 			DetectedAt: hdr.DetectedAt,
@@ -378,6 +318,9 @@ func (h *History) readIndexIfValid() ([]Entry, bool) {
 			NewSerial:  hdr.NewSerial,
 			Summary:    hdr.Summary,
 		})
+	}
+	if len(wanted) != 0 {
+		return nil, false
 	}
 	// 念のためソート（インデックスは降順で保存している想定）。
 	sort.Slice(entries, func(i, j int) bool { return entries[i].ID > entries[j].ID })
@@ -421,47 +364,27 @@ func (h *History) writeIndex(entries []Entry) error {
 		_ = os.Remove(tmpName)
 		return err
 	}
-	return os.Rename(tmpName, h.indexPath())
+	if err := os.Rename(tmpName, h.indexPath()); err != nil {
+		_ = os.Remove(tmpName)
+		return err
+	}
+	return nil
 }
 
 func (h *History) updateIndex(e Entry) error {
-	// 既存インデックスを読み、追加して再保存。存在しなければ List 経由で再構築。
-	headers, ok := h.readIndexIfValid()
-	if !ok {
-		// フォールバック: 全件読み直して再構築（List が header のみ読むので高速）
-		entries, err := h.listWithoutIndex()
-		if err != nil {
-			return err
-		}
-		return h.writeIndex(entries)
+	ids, err := h.entryIDs()
+	if err != nil {
+		return err
 	}
-	// 追加: 既存に同 ID があれば置換、なければ追加
-	found := false
-	for i, hdr := range headers {
-		if hdr.ID == e.ID {
-			headers[i] = e
-			// List では Changes は不要なのでクリアしておく
-			headers[i].Changes = nil
-			found = true
-			break
-		}
+	if entries, ok := h.readIndexForIDs(ids, e.ID); ok {
+		return h.writeIndex(append(entries, e))
 	}
-	if !found {
-		eh := e
-		eh.Changes = nil
-		headers = append(headers, eh)
-	}
-	sort.Slice(headers, func(i, j int) bool { return headers[i].ID > headers[j].ID })
-	return h.writeIndex(headers)
+	return h.writeIndex(h.readHeaders(ids))
 }
 
-// listWithoutIndex はインデックスを使わずにヘッダのみで一覧を作る内部ヘルパ。
-func (h *History) listWithoutIndex() ([]Entry, error) {
+func (h *History) entryIDs() ([]string, error) {
 	files, err := os.ReadDir(h.dir)
 	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return nil, nil
-		}
 		return nil, err
 	}
 	ids := make([]string, 0, len(files))
@@ -473,6 +396,10 @@ func (h *History) listWithoutIndex() ([]Entry, error) {
 		ids = append(ids, id)
 	}
 	sort.Slice(ids, func(i, j int) bool { return ids[i] > ids[j] })
+	return ids, nil
+}
+
+func (h *History) readHeaders(ids []string) []Entry {
 	entries := make([]Entry, 0, len(ids))
 	for _, id := range ids {
 		e, err := h.readEntryHeader(id)
@@ -481,7 +408,7 @@ func (h *History) listWithoutIndex() ([]Entry, error) {
 		}
 		entries = append(entries, e)
 	}
-	return entries, nil
+	return entries
 }
 
 func cloneEntries(in []Entry) []Entry {

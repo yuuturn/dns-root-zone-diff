@@ -44,7 +44,7 @@ func TestSlackNotifySuccess(t *testing.T) {
 }
 
 // TestSlackNotifyShowsSerialTransition は Slack 通知 (notifier 経由) でも SOA serial の
-// 遷移がタイトル行に載り、本文に serial 行が重複しないことを検証する。
+// 遷移がタイトル行に載り、serial 行は重複せず、再署名件数は本文に残ることを検証する。
 func TestSlackNotifyShowsSerialTransition(t *testing.T) {
 	var received map[string]string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -67,6 +67,9 @@ func TestSlackNotifyShowsSerialTransition(t *testing.T) {
 	}
 	if strings.Contains(text, "serial ") {
 		t.Errorf("message should not repeat the serial line:\n%s", text)
+	}
+	if want := "re-signing: 8 RRSIG (omitted)"; !strings.Contains(text, want) {
+		t.Errorf("message should include %q:\n%s", want, text)
 	}
 }
 

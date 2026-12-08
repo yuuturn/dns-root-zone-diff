@@ -174,10 +174,16 @@ func TestTwitterSplitsLongMessageIntoNumberedPosts(t *testing.T) {
 	}
 }
 
-// TestTwitterNotifyShowsSerialTransition は X 投稿でも SOA serial の遷移がタイトル行に
-// 載ることを notifier 経由 (Notify) で検証する。再署名ノイズに紛れた SOA 変更が
-// タイトルから落ちないことが要点。
-func TestTwitterNotifyShowsSerialTransition(t *testing.T) {
+// X / BlueSky 共通の期待値。serial 遷移と実質的な変更を残し、再署名件数は出さない。
+const wantCompactZonePost = "2026072501 -> 2026072502 changes\nDNSSEC 1\n\n[DNSSEC]\n  + panasonic. DS 25979 8 2 ABCD"
+
+func compactZonePostChanges() []diff.Change {
+	return append(resigningChanges(4),
+		diff.Change{Kind: diff.ChangeAdded, Name: "panasonic.", Type: "DS", NewRData: "25979 8 2 ABCD"},
+	)
+}
+
+func TestTwitterNotifyCompactZonePost(t *testing.T) {
 	srv := newTweetCollector(t)
 	defer srv.Close()
 
@@ -185,18 +191,15 @@ func TestTwitterNotifyShowsSerialTransition(t *testing.T) {
 	n.apiURL = srv.URL
 	n.postDelay = 0
 
-	changes := append(resigningChanges(4),
-		diff.Change{Kind: diff.ChangeAdded, Name: "newgtld.", Type: "NS", NewRData: "ns1.newgtld."},
-	)
-	if err := n.Notify(context.Background(), changes); err != nil {
+	if err := n.Notify(context.Background(), compactZonePostChanges()); err != nil {
 		t.Fatalf("Notify() error = %v", err)
 	}
 	texts := srv.Texts()
-	if len(texts) == 0 {
-		t.Fatal("no tweet was posted")
+	if len(texts) != 1 {
+		t.Fatalf("got %d posts, want 1", len(texts))
 	}
-	if want := "2026072501 -> 2026072502 changes"; !strings.HasPrefix(texts[0], want) {
-		t.Errorf("tweet should start with %q, got:\n%s", want, texts[0])
+	if texts[0] != wantCompactZonePost {
+		t.Errorf("post = %q, want %q", texts[0], wantCompactZonePost)
 	}
 }
 
