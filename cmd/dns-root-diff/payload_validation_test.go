@@ -2,14 +2,40 @@ package main
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/yfujii/dns-root-diff/internal/config"
 	"github.com/yfujii/dns-root-diff/internal/store"
 )
+
+func TestRunOnceDoesNotReplaceUnreadableSnapshot(t *testing.T) {
+	const goodZone = ".\t86400\tIN\tNS\ta.root-servers.net.\n"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(goodZone))
+	}))
+	defer srv.Close()
+
+	dir := t.TempDir()
+	path := filepath.Join(dir, "root.zone")
+	// A self-referential symlink consistently fails with ELOOP, even as root.
+	if err := os.Symlink("root.zone", path); err != nil {
+		t.Fatal(err)
+	}
+	err := runOnce(context.Background(), config.Config{ZoneURL: srv.URL, DataDir: dir}, "")
+	if !errors.Is(err, syscall.ELOOP) {
+		t.Fatalf("runOnce() error = %v, want ELOOP", err)
+	}
+	if target, err := os.Readlink(path); err != nil || target != "root.zone" {
+		t.Fatalf("snapshot link = %q, %v; want unchanged link", target, err)
+	}
+}
 
 func TestRunOnceKeepsZoneBaselineOnEmptyPayload(t *testing.T) {
 	const goodZone = ".\t86400\tIN\tNS\ta.root-servers.net.\n"
