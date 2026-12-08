@@ -202,6 +202,30 @@ func runOnce(ctx context.Context, cfg config.Config, configPath string) error {
 	return errors.Join(errs...)
 }
 
+// advanceSnapshot は検証済みのデータを次回の基準として保存する。
+// 基準がないか壊れていれば保存だけ行い、読み込みや保存自体が失敗したら
+// 呼び出し元が通知・履歴記録へ進まないようエラーを返す。
+func advanceSnapshot[T any](s *store.Store, name string, data []byte, parse func([]byte) (T, error)) (previous T, hadPrevious bool, err error) {
+	oldData, err := s.Load()
+	switch {
+	case err == nil:
+		parsed, parseErr := parse(oldData)
+		if parseErr != nil {
+			fmt.Fprintf(os.Stderr, "parse previous %s failed; re-baselining: %v\n", name, parseErr)
+		} else {
+			previous, hadPrevious = parsed, true
+		}
+	case !errors.Is(err, os.ErrNotExist):
+		return previous, false, fmt.Errorf("load previous %s: %w", name, err)
+	}
+
+	// 先に保存して、保存失敗時の再通知や履歴の重複を防ぐ。
+	if err := s.Save(data); err != nil {
+		return previous, false, fmt.Errorf("save %s: %w", name, err)
+	}
+	return previous, hadPrevious, nil
+}
+
 func runZoneOnce(ctx context.Context, cfg config.Config, configPath string) error {
 	ctx, span := telemetry.Tracer().Start(ctx, "zone.run")
 	defer span.End()
@@ -221,23 +245,9 @@ func runZoneOnce(ctx context.Context, cfg config.Config, configPath string) erro
 	}
 	fmt.Printf("parsed %d records\n", len(records))
 
-	s := store.New(cfg.DataDir)
-	hadPrevious := s.Exists()
-
-	var oldRecords []zone.Record
-	if hadPrevious {
-		oldData, err := s.Load()
-		if err != nil {
-			return fmt.Errorf("load previous zone: %w", err)
-		}
-		oldRecords, err = zone.Parse(oldData)
-		if err != nil {
-			// 旧バージョンが壊れた応答を保存している場合、ここで止めると
-			// 正常な応答が来ても永久に復旧できない。ベースラインを取り直す。
-			fmt.Fprintf(os.Stderr, "parse previous zone failed; re-baselining: %v\n", err)
-			oldRecords = nil
-			hadPrevious = false
-		}
+	oldRecords, hadPrevious, err := advanceSnapshot(store.New(cfg.DataDir), "zone", data, zone.Parse)
+	if err != nil || !hadPrevious {
+		return err
 	}
 
 	changes := diff.Diff(oldRecords, records)
@@ -247,23 +257,11 @@ func runZoneOnce(ctx context.Context, cfg config.Config, configPath string) erro
 		attribute.Int("zone.changes", len(changes)),
 	)
 
-	// スナップショットを先に保存する。通知・履歴の後に Save すると、
-	// Save 失敗時に次 tick で同じ diff が再検出され通知・履歴が重複する。
-	if err := s.Save(data); err != nil {
-		return fmt.Errorf("save zone: %w", err)
-	}
-
 	if len(changes) == 0 {
 		fmt.Println("no changes detected")
 		return nil
 	}
 	fmt.Printf("detected %d changes\n", len(changes))
-	// 初回実行 (前回スナップショットなし) は全レコードが added になるため、
-	// anchors (runAnchorOnce) と同様に通知も履歴も行わない。
-	// 初回に全レコードを通知するのは公開アカウントへのノイズになるため。
-	if !hadPrevious {
-		return nil
-	}
 	// root zone は12時間ごとに再署名され、その際 RRSIG/SOA/ZONEMD が機械的に入れ替わる。
 	// 実質的な変更を伴わない回は通知しない (Web UI には履歴として残す)。
 	if substantive := diff.Substantive(changes); len(substantive) == 0 {
@@ -294,9 +292,7 @@ func runZoneOnce(ctx context.Context, cfg config.Config, configPath string) erro
 // runAnchorOnce は root anchors (DNSSEC トラストアンカー) を取得し、差分があれば
 // 通知・履歴記録を行う。AnchorURL が空の場合は何もしない。
 //
-// zone と異なり、初回実行 (前回スナップショットなし) はベースラインとして
-// スナップショット保存のみ行い、通知も履歴記録も行わない。初回に全キーを
-// added として通知するのは公開アカウントへのノイズになるため。
+// zone と同様、初回実行はベースラインの保存のみ行う。
 func runAnchorOnce(ctx context.Context, cfg config.Config, configPath string) error {
 	if cfg.AnchorURL == "" {
 		return nil
@@ -320,41 +316,19 @@ func runAnchorOnce(ctx context.Context, cfg config.Config, configPath string) er
 	span.SetAttributes(attribute.Int("anchor.digests", len(ta.Digests)))
 	fmt.Printf("parsed %d key digests\n", len(ta.Digests))
 
-	s := store.NewAnchor(cfg.DataDir)
-	hadPrevious := s.Exists()
-
-	var oldTA anchor.TrustAnchors
-	if hadPrevious {
-		oldData, err := s.Load()
-		if err != nil {
-			return fmt.Errorf("load previous root anchors: %w", err)
-		}
-		oldTA, err = anchor.Parse(oldData)
-		if err != nil {
-			// 壊れた旧スナップショットで永久に停止しないよう再ベースライン化する。
-			fmt.Fprintf(os.Stderr, "parse previous root anchors failed; re-baselining: %v\n", err)
-			oldTA = anchor.TrustAnchors{}
-			hadPrevious = false
-		}
+	oldTA, hadPrevious, err := advanceSnapshot(store.NewAnchor(cfg.DataDir), "root anchors", data, anchor.Parse)
+	if err != nil || !hadPrevious {
+		return err
 	}
 
 	changes := anchor.Diff(oldTA, ta)
 	diff.SortChanges(changes)
-
-	// スナップショットを先に保存する (zone と同じく Save 失敗時の再通知を防ぐ)。
-	if err := s.Save(data); err != nil {
-		return fmt.Errorf("save root anchors: %w", err)
-	}
 
 	if len(changes) == 0 {
 		fmt.Println("no anchor changes detected")
 		return nil
 	}
 	fmt.Printf("detected %d anchor changes\n", len(changes))
-	// 初回実行 (前回スナップショットなし) は全キーが added になるため履歴には残さない。
-	if !hadPrevious {
-		return nil
-	}
 	if substantive := diff.Substantive(changes); len(substantive) == 0 {
 		fmt.Println("anchor changes are all mechanical; skipping notification")
 	} else {
@@ -404,42 +378,20 @@ func runTLDOnce(ctx context.Context, cfg config.Config, configPath string) error
 	span.SetAttributes(attribute.Int("tld.count", len(list.TLDs)))
 	fmt.Printf("parsed %d TLDs\n", len(list.TLDs))
 
-	s := store.NewTLD(cfg.DataDir)
-	hadPrevious := s.Exists()
-
-	var oldList tld.List
-	if hadPrevious {
-		oldData, err := s.Load()
-		if err != nil {
-			return fmt.Errorf("load previous TLD list: %w", err)
-		}
-		oldList, err = tld.Parse(oldData)
-		if err != nil {
-			// 壊れた旧スナップショットで永久に停止しないよう再ベースライン化する。
-			fmt.Fprintf(os.Stderr, "parse previous TLD list failed; re-baselining: %v\n", err)
-			oldList = tld.List{}
-			hadPrevious = false
-		}
+	oldList, hadPrevious, err := advanceSnapshot(store.NewTLD(cfg.DataDir), "TLD list", data, tld.Parse)
+	if err != nil || !hadPrevious {
+		return err
 	}
 
 	changes := tld.Diff(oldList, list)
 	diff.SortChanges(changes)
 	span.SetAttributes(attribute.Int("tld.changes", len(changes)))
 
-	// スナップショットを先に保存する (zone と同じく Save 失敗時の再通知を防ぐ)。
-	if err := s.Save(data); err != nil {
-		return fmt.Errorf("save TLD list: %w", err)
-	}
-
 	if len(changes) == 0 {
 		fmt.Println("no TLD changes detected")
 		return nil
 	}
 	fmt.Printf("detected %d TLD changes\n", len(changes))
-	// 初回実行 (前回スナップショットなし) は全 TLD が added になるため履歴には残さない。
-	if !hadPrevious {
-		return nil
-	}
 	// TLD 擬似レコードは mechanicalSpecs (RRSIG / SOA / ZONEMD) の対象外なので、
 	// 検出した差分は常に substantive になる。zone / anchors と同じ判定を通す
 	// ための防御的コードで、次の「機械的変更のみ」分岐には現状到達しない。

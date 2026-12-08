@@ -168,7 +168,7 @@ Therefore the following are notified as substantive changes:
 
 The key tag is not included in the pairing fields. A ZSK rollover changes the key tag of all RRSIGs at once, but the key change itself is already notified as an apex DNSKEY change. Conversely, a signature algorithm rollover leaves all RRSIGs unpaired and is notified as a large batch of changes (an event expected only once every few decades, so it is intentionally left as-is).
 
-When a run has substantive changes, it is notified in the following format. X splits at 280 weighted characters, Slack at 3,500 characters, and BlueSky at `max_post_chars` (default 300); when more than one message is needed, a `(1/3)`-style number is added to the title line. The example below is the Slack/BlueSky form, which includes the `re-signing` line; X omits that line (see the X example later).
+When a run has substantive changes, it is notified in the following format. X splits at 280 weighted characters, Slack at 3,500 characters, and BlueSky at `max_post_chars` (default 300); when more than one message is needed, a `(1/3)`-style number is added to the title line. The Slack example below includes the `re-signing` line; X and BlueSky use the same compact format and omit that line.
 
 The title line names the SOA serials the delta is between, so which serial-to-serial change a message reports is clear from the first line alone (the serial transition is not repeated in the body). When the diff contains no SOA change (such as a root anchors or TLD list notification), the title falls back to `DNS Root Zone changes` / `DNS Root Anchors changes` / `DNS TLD List changes`.
 
@@ -194,7 +194,7 @@ DNSKEY / CDNSKEY detail lines carry an annotation with the key tag, role, and ke
   + . DNSKEY 257 3 8 AwEAAaz/tAm8yTn4Mfeh5eyI96WSVexT... (key tag = 20326 (ksk), size = 2048b)
 ```
 
-X is constrained to 280 characters, so it omits the `re-signing` line from the overview to keep room for per-record detail lines (default `max_posts: 6`):
+Here is an example of the compact X and BlueSky format. Differences in character and post limits can still affect how the details are split or shortened:
 
 ```
 2026072501 -> 2026072502 changes (1/2)
