@@ -52,7 +52,7 @@ type FormatOptions struct {
 	// anchors 通知では 120 を指定する。
 	RDataMaxLen int
 	// CompactOverview は概要ブロックの re-signing 行を省く。
-	// 280字制限の X 向け圧縮オプション。Slack / BlueSky のような緩い上限では false のままにする。
+	// X / BlueSky では true、Slack では false にする。
 	CompactOverview bool
 }
 
@@ -239,6 +239,17 @@ func FormatPosts(changes []diff.Change, opts FormatOptions) []string {
 	return parts
 }
 
+// socialFormatOptions は X / BlueSky の投稿書式を揃え、媒体ごとの文字数と通数の制限だけを受け取る。
+func socialFormatOptions(maxLen, maxParts int, weighted bool) FormatOptions {
+	return FormatOptions{
+		MaxLen:          maxLen,
+		MaxParts:        maxParts,
+		Weighted:        weighted,
+		Numbering:       true,
+		CompactOverview: true,
+	}
+}
+
 // anchorFormatOptions は root anchors 通知共通のフォーマットオプション。
 // zone 通知との違い: タイトルが anchors 用になり、DS ダイジェスト全体が
 // 見えるよう RDATA 上限が広がる。
@@ -259,8 +270,7 @@ func tldFormatOptions(base FormatOptions) FormatOptions {
 // カテゴリ件数と、通知から省いた再署名ノイズの規模を載せる。
 //
 // SOA serial の遷移はタイトル行 (FormatOptions.title) に載せているため本文には出さない。
-// X は元々 compact で serial 行を省いていたが、Slack / BlueSky でもタイトルと
-// 重複しないよう統一した。
+// 再署名ノイズの規模は Slack の概要にだけ載せる。
 func overviewBlock(all, sub []diff.Change, compact bool) block {
 	var lines []detailLine
 

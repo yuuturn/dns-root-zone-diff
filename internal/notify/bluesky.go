@@ -50,6 +50,10 @@ func (n *BlueskyNotifier) Name() string {
 	return "bluesky"
 }
 
+func (n *BlueskyNotifier) formatOptions() FormatOptions {
+	return socialFormatOptions(n.cfg.MaxPostChars, 0, false)
+}
+
 // Notify は BlueSky に diff 要約を投稿する。
 // 実質的な変更がない場合は何も投稿しない。
 //
@@ -57,30 +61,21 @@ func (n *BlueskyNotifier) Name() string {
 // 載せるため、再署名ノイズに混ざった SOA 変更をここで落としてはいけない
 // (実質的な変更の絞り込みは FormatPosts が行う)。
 func (n *BlueskyNotifier) Notify(ctx context.Context, changes []diff.Change) error {
-	_, err := n.notify(ctx, FormatPosts(changes, FormatOptions{
-		MaxLen:    n.cfg.MaxPostChars,
-		Numbering: true,
-	}))
+	_, err := n.notify(ctx, FormatPosts(changes, n.formatOptions()))
 	return err
 }
 
 // NotifyAnchors は root anchors の変更を BlueSky に投稿する。
 // 実質的な変更がない場合は何も投稿しない。
 func (n *BlueskyNotifier) NotifyAnchors(ctx context.Context, changes []diff.Change) error {
-	_, err := n.notify(ctx, FormatPosts(changes, anchorFormatOptions(FormatOptions{
-		MaxLen:    n.cfg.MaxPostChars,
-		Numbering: true,
-	})))
+	_, err := n.notify(ctx, FormatPosts(changes, anchorFormatOptions(n.formatOptions())))
 	return err
 }
 
 // NotifyTLDs は TLD リストの変更を BlueSky に投稿する。
 // 最後の投稿に、追加・削除された TLD の WHOIS 情報をリプライとして連投する。
 func (n *BlueskyNotifier) NotifyTLDs(ctx context.Context, changes []diff.Change, infos map[string]whois.Info) error {
-	last, err := n.notify(ctx, FormatPosts(changes, tldFormatOptions(FormatOptions{
-		MaxLen:    n.cfg.MaxPostChars,
-		Numbering: true,
-	})))
+	last, err := n.notify(ctx, FormatPosts(changes, tldFormatOptions(n.formatOptions())))
 	if err != nil {
 		return err
 	}
