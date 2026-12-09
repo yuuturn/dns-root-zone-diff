@@ -21,7 +21,7 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version-file: mise.toml
           cache: npm
           cache-dependency-path: web/frontend/package-lock.json
 
