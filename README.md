@@ -37,7 +37,7 @@ A tool that mechanically detects changes to the DNS root zone file and sends not
 Setup:
 
 ```bash
-mise install        # installs Go / golangci-lint / gitleaks
+mise install        # installs Go / golangci-lint / gitleaks / Node.js (frontend only)
 pre-commit install  # enables the commit hooks
 # To make go available outside the repository as well
 mise use -g go@1.26.5
@@ -48,7 +48,7 @@ mise use -g go@1.26.5
 `make test` runs `go test -race -cover ./...`, so a working C compiler with CGO enabled is
 required (Xcode Command Line Tools on macOS, build-essential on Ubuntu).
 
-If you change the frontend, install Node.js and run:
+If you change the frontend, use the Node.js version pinned in [`mise.toml`](mise.toml), also used by CI, and run:
 
 ```bash
 make frontend-install  # first time only

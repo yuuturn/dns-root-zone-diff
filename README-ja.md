@@ -37,7 +37,7 @@ DNS root zone の変更を機械的に検知して通知するツール。
 セットアップ:
 
 ```bash
-mise install        # Go / golangci-lint / gitleaks を導入
+mise install        # Go / golangci-lint / gitleaks / Node.js (フロントエンド用) を導入
 pre-commit install  # コミットフックを有効化
 # リポジトリ外でも go を使う場合
 mise use -g go@1.26.5
@@ -48,7 +48,7 @@ mise use -g go@1.26.5
 `make test` は `go test -race -cover ./...` を実行するため、CGO が有効な C コンパイラが
 必要になる (macOS は Xcode Command Line Tools、Ubuntu は build-essential)。
 
-フロントエンドを変更する場合は Node.js も導入し、以下を実行する:
+フロントエンドを変更する場合は、CI と同じく [`mise.toml`](mise.toml) で固定したバージョンの Node.js を使い、以下を実行する:
 
 ```bash
 make frontend-install  # 初回のみ
