@@ -445,10 +445,11 @@ make lint
 ```bash
 cp deploy/deploy.env.example deploy/deploy.env
 # deploy/deploy.env の DEPLOY_HOST を編集する (このファイルは gitignore 済み)
+# VPS の Go バイナリと Cloudflare Workers 予備系をまとめてデプロイする
 make deploy
 ```
 
-接続先などのデプロイ設定 (`DEPLOY_HOST` / `BINARY` / `REMOTE_BIN` / `SERVICE`) はスクリプト外で管理する。[`deploy/deploy.sh`](deploy/deploy.sh) は `deploy/deploy.env` があれば読み込み、同名の環境変数が設定されていればそちらを優先する (例: `DEPLOY_HOST=other-host make deploy`)。`DEPLOY_HOST` は必須で、未設定ならエラー終了する。`make deploy` は [`deploy/deploy.sh`](deploy/deploy.sh) を実行する (クロスコンパイル、scp、利用可能なら `restorecon`、`daemon-reload`、再起動、status 確認)。
+接続先などのデプロイ設定 (`DEPLOY_HOST` / `BINARY` / `REMOTE_BIN` / `SERVICE`) はスクリプト外で管理する。[`deploy/deploy.sh`](deploy/deploy.sh) は `deploy/deploy.env` があれば読み込み、同名の環境変数が設定されていればそちらを優先する (例: `DEPLOY_HOST=other-host make vps-deploy`)。`DEPLOY_HOST` は必須で、未設定ならエラー終了する。`make deploy` は `vps-deploy` と `worker-deploy` を実行する。`make vps-deploy` は [`deploy/deploy.sh`](deploy/deploy.sh) を実行して VPS の Go バイナリのみを更新し (クロスコンパイル、scp、利用可能なら `restorecon`、`daemon-reload`、再起動、status 確認)、`make worker-deploy` は Cloudflare Workers 予備系を更新する。
 
 ## BCP (バックアップと災害復旧)
 
@@ -489,6 +490,10 @@ sudo systemctl status dns-root-diff-backup.service --no-pager
 (例: `r2:dns-root-zone-diff`)。バックアップは `rclone copy` のため、VPS 側でファイルが削除されても
 R2 側のバックアップは消えない。書き込み途中の `.tmp-*` は除外される。
 
+初回セットアップ後、`deploy/r2-*.sh` やバックアップ用 systemd unit を更新した場合は、
+ローカル PC から `make backup-deploy` で VPS に再配置できる。既存の `/etc/dns-root-diff/backup.env` と
+`/etc/dns-root-diff/rclone.conf` は上書きしない。
+
 ### 3. `config.yaml` の退避 (秘密情報)
 
 `config.yaml` には Slack / X / BlueSky の認証情報と、更新後の X OAuth 2.0 トークンが書き戻される。
@@ -525,13 +530,15 @@ Workers 実装を置いている。VPS が落ちた場合は Cloudflare の DNS 
 Web UI を継続できる。
 
 ```bash
-# 事前に wrangler へログインしておく (npx wrangler login)
-npx wrangler deploy --config web/worker/wrangler.toml
+# 事前に wrangler へログインしておく (npx wrangler login --device など)
+make worker-deploy
 ```
 
 `web/worker/wrangler.toml` の `bucket_name` を実際の R2 バケット名に合わせ、必要なら
 `routes` のコメントを外してカスタムドメインを設定する。Worker の `/api/*` は VPS の
 [`internal/web/server.go`](internal/web/server.go) と同じ JSON 形状・ページング・ETag を返す。
+フロントエンド (`web/frontend/`) や `web/worker/` を変更した場合は `make worker-deploy` で Worker も更新する。
+`make vps-deploy` は VPS の Go バイナリのみを更新する。`make deploy` は `vps-deploy` と `worker-deploy` をまとめて実行する。
 
 注意: Cloudflare Workers Free プランは CPU 時間上限が 10ms のため、3MB を超える
 root zone diff 詳細 (`/api/diffs/{id}`) の JSON パースが上限に達する場合がある。
