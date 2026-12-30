@@ -449,3 +449,90 @@ make deploy
 ```
 
 接続先などのデプロイ設定 (`DEPLOY_HOST` / `BINARY` / `REMOTE_BIN` / `SERVICE`) はスクリプト外で管理する。[`deploy/deploy.sh`](deploy/deploy.sh) は `deploy/deploy.env` があれば読み込み、同名の環境変数が設定されていればそちらを優先する (例: `DEPLOY_HOST=other-host make deploy`)。`DEPLOY_HOST` は必須で、未設定ならエラー終了する。`make deploy` は [`deploy/deploy.sh`](deploy/deploy.sh) を実行する (クロスコンパイル、scp、利用可能なら `restorecon`、`daemon-reload`、再起動、status 確認)。
+
+## BCP (バックアップと災害復旧)
+
+VPS のデータロストに備え、VPS 上の `/var/lib/dns-root-diff` を Cloudflare R2 へ片方向ミラーする。
+既存の VPS 構成 (systemd + nginx + Go バイナリ) は維持したまま、以下の2段構えで復旧経路を確保する。
+
+- **データバックアップ**: `rclone` + systemd timer で 30 分ごとに R2 へコピー
+- **Web 予備系**: 同じ R2 バケットを読む Cloudflare Workers を待機させ、VPS 障害時は DNS 切替だけで Web UI を継続
+- **別 VPS での再開**: R2 からデータを復元し、`config.yaml` は Google Drive / ローカル PC の控えから戻して起動
+
+### 1. R2 バケットと rclone 設定 (初回のみ)
+
+1. Cloudflare R2 にバケット (例: `dns-root-diff`) を作成する。
+2. 対象バケット限定の API トークン (Object Read & Write) を作成する。
+3. VPS に `rclone` をインストールし、`/etc/dns-root-diff/rclone.conf` を配置する。
+   雛形は [`deploy/rclone.conf.example`](deploy/rclone.conf.example)。
+   パーミッションは `640`、所有者は `root:dns-root-diff` にする。
+
+### 2. VPS へのバックアップ導入手順
+
+```bash
+# VPS 上 (要 sudo)
+sudo install -o root -g root -m 755 deploy/r2-backup.sh /usr/local/bin/dns-root-diff-r2-backup
+sudo install -o root -g root -m 755 deploy/r2-restore.sh /usr/local/bin/dns-root-diff-r2-restore
+sudo install -o root -g root -m 644 deploy/dns-root-diff-backup.service /etc/systemd/system/
+sudo install -o root -g root -m 644 deploy/dns-root-diff-backup.timer /etc/systemd/system/
+sudo install -o root -g dns-root-diff -m 640 deploy/r2-backup.env.example /etc/dns-root-diff/backup.env
+# /etc/dns-root-diff/backup.env の R2_REMOTE 等を実環境に合わせて編集する
+
+sudo systemctl daemon-reload
+sudo systemctl enable --now dns-root-diff-backup.timer
+sudo systemctl start dns-root-diff-backup.service
+sudo systemctl status dns-root-diff-backup.service --no-pager
+```
+
+`backup.env` の `R2_REMOTE` は `rclone.conf` のセクション名とバケット名を合わせて指定する
+(例: `r2:dns-root-diff`)。バックアップは `rclone copy` のため、VPS 側でファイルが削除されても
+R2 側のバックアップは消えない。書き込み途中の `.tmp-*` は除外される。
+
+### 3. `config.yaml` の退避 (秘密情報)
+
+`config.yaml` には Slack / X / BlueSky の認証情報と、更新後の X OAuth 2.0 トークンが書き戻される。
+R2 には置かず、**Google Drive やローカル PC などアクセス制限された場所へ定期的に退避する**
+(可能なら暗号化した状態で保管し、リポジトリには絶対にコミットしない)。
+VPS ロスト時は最新の `refresh_token` を含む控えが必要。
+
+### 4. 別 VPS での復元手順
+
+1. 旧 VPS の `dns-root-diff` を停止する (監視・通知の二重実行と OAuth トークン競合を防ぐ)。
+2. 新 VPS にバイナリと systemd unit を配置し、`config.yaml` を安全な控えから `/etc/dns-root-diff/config.yaml` に置く (所有者 `dns-root-diff`、モード `600`)。
+3. R2 からデータを復元する:
+
+```bash
+sudo /usr/local/bin/dns-root-diff-r2-restore
+```
+
+4. データの所有者・内容を確認してから起動する:
+
+```bash
+sudo chown -R dns-root-diff:dns-root-diff /var/lib/dns-root-diff
+sudo systemctl enable --now dns-root-diff
+sudo systemctl status dns-root-diff --no-pager
+```
+
+`r2-restore.sh` は `/etc/dns-root-diff/backup.env` と `/etc/dns-root-diff/rclone.conf` を読み込む。
+復元後は `root.zone` / `root-anchors.xml` / `tlds-alpha-by-domain.txt` のベースラインも戻るため、
+停止中に発生した変更も再開後の初回実行で検出・通知される。
+
+### 5. Cloudflare Workers 予備系 (Web UI の即時継続)
+
+`web/worker/` に、既存フロントエンドを Static Assets として配信し、`/api/*` を R2 から返す
+Workers 実装を置いている。VPS が落ちた場合は Cloudflare の DNS を Worker に向けるだけで
+Web UI を継続できる。
+
+```bash
+# 事前に wrangler へログインしておく (npx wrangler login)
+npx wrangler deploy --config web/worker/wrangler.toml
+```
+
+`web/worker/wrangler.toml` の `bucket_name` を実際の R2 バケット名に合わせ、必要なら
+`routes` のコメントを外してカスタムドメインを設定する。Worker の `/api/*` は VPS の
+[`internal/web/server.go`](internal/web/server.go) と同じ JSON 形状・ページング・ETag を返す。
+
+注意: Cloudflare Workers Free プランは CPU 時間上限が 10ms のため、3MB を超える
+root zone diff 詳細 (`/api/diffs/{id}`) の JSON パースが上限に達する場合がある。
+その場合は Workers Paid プラン ($5/月) を使うか、実質的変更のみに圧縮した軽量 JSON を
+別途 R2 に配置する。

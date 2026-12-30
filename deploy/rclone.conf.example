@@ -1,0 +1,15 @@
+# /etc/dns-root-diff/rclone.conf
+# Cloudflare R2 用 rclone 設定の雛形。
+# R2 ダッシュボードで対象バケット限定の Object Read & Write API トークンを作成し、
+# access_key_id / secret_access_key を埋める。
+# パーミッションは 640 (root:dns-root-diff) を推奨。
+
+[r2]
+type = s3
+provider = Cloudflare
+access_key_id = <R2_ACCESS_KEY_ID>
+secret_access_key = <R2_SECRET_ACCESS_KEY>
+endpoint = https://<ACCOUNT_ID>.r2.cloudflarestorage.com
+region = auto
+acl = private
+no_check_bucket = true
