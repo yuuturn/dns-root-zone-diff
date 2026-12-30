@@ -37,6 +37,8 @@ bin/
 data/
 config.yaml
 deploy/deploy.env
+deploy/r2-backup.env
+deploy/rclone.conf
 .DS_Store
 .idea/
 .vscode/

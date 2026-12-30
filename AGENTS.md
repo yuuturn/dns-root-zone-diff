@@ -39,8 +39,10 @@ https://www.internic.net/domain/root.zone ・ root anchors ・ IANA TLD リス�
 - `internal/config`: YAML 設定 + 環境変数オーバーライド (`anchor_url` / `tld_url` は空なら該当監視を無効化)。サンプルはリポジトリ直下の `config.yaml.example`
 - `internal/telemetry`: OpenTelemetry トレース (OTEL_EXPORTER_OTLP_ENDPOINT 未設定なら no-op)
 - `internal/web`: diff 履歴閲覧の HTTP API (`/api/diffs` = zone、`/api/anchors/diffs` = root anchors、`/api/tlds/diffs` = TLD リスト、`/api/tld-history` = TLD 別履歴) + 静的配信 (フロントエンドを go:embed)
+- `web/worker/`: Cloudflare Workers 予備系。既存フロントエンドを Static Assets として配信し、R2 にミラーされたデータから `/api/*` 互換レスポンスを返す
 - `web/frontend/`: Web UI (Vite + React + @cloudflare/kumo)。Root Zone / Root Anchors / TLDs / TLD History のタブで履歴を分離表示。TLD History は検索と TLD ごとの検知イベントタイムラインを持つ。ビルド成果物は `internal/web/static/` にコミットする
 - `deploy/`: systemd unit、デプロイシェル、nginx リバースプロキシ設定例
+- `deploy/r2-backup.sh` / `deploy/r2-restore.sh`: Cloudflare R2 へのバックアップとリストア用スクリプト (systemd timer は `deploy/dns-root-diff-backup.timer`)
 
 ## 実行方法
 

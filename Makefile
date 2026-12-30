@@ -1,4 +1,4 @@
-.PHONY: build build-linux test lint fmt vet secrets ci clean deploy frontend-install frontend-build frontend-check
+.PHONY: build build-linux test lint fmt vet secrets ci clean deploy frontend-install frontend-build frontend-check worker-test
 
 BINARY       := dns-root-diff
 FRONTEND_DIR := web/frontend
@@ -44,3 +44,6 @@ frontend-check:
 # 接続先は deploy/deploy.env (gitignore 済み) か環境変数で指定する。
 deploy:
 	./deploy/deploy.sh
+
+worker-test:
+	node --test web/worker/test/*.test.mjs

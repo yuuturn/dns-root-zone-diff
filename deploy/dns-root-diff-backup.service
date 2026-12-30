@@ -1,0 +1,18 @@
+[Unit]
+Description=Backup dns-root-diff data to Cloudflare R2
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=dns-root-diff
+Group=dns-root-diff
+EnvironmentFile=/etc/dns-root-diff/backup.env
+Environment=HOME=/var/cache/dns-root-diff-rclone
+ExecStart=/usr/local/bin/dns-root-diff-r2-backup
+CacheDirectory=dns-root-diff-rclone
+ReadOnlyPaths=/var/lib/dns-root-diff /etc/dns-root-diff
+ReadWritePaths=/var/cache/dns-root-diff-rclone
+ProtectSystem=strict
+ProtectHome=true
+NoNewPrivileges=true

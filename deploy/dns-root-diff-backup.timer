@@ -1,0 +1,10 @@
+[Unit]
+Description=Run dns-root-diff R2 backup every 30 minutes
+
+[Timer]
+OnCalendar=*:15/30
+Persistent=true
+RandomizedDelaySec=2m
+
+[Install]
+WantedBy=timers.target
