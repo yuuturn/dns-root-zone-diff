@@ -46,6 +46,7 @@ deploy/rclone.conf
 
 # Frontend
 web/frontend/node_modules/
+.wrangler/
 
 # Hermes local workspace files
 .hermes/
