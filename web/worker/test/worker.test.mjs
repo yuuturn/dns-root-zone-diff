@@ -174,6 +174,15 @@ test("GET /api/diffs sorts descending, paginates, and supports ETag", async () =
   assert.equal(cached.status, 304);
 });
 
+test("GET /api/anchors/diffs returns an empty list when the index is missing", async () => {
+  const resp = await get("/api/anchors/diffs");
+  assert.equal(resp.status, 200);
+  const body = await resp.json();
+  assert.deepEqual(body.diffs, []);
+  assert.equal(body.total, 0);
+  assert.equal(resp.headers.get("etag"), 'W/"0"');
+});
+
 test("GET /api/diffs/{id} filters category and paginates changes", async () => {
   const resp = await get(
     `/api/diffs/${diffID1}?category=DNSSEC&page=1&per_page=1`,
