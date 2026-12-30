@@ -1,6 +1,6 @@
 name = "dns-root-diff-web"
 main = "src/index.js"
-compatibility_date = "2026-12-31"
+compatibility_date = "2026-12-30"
 
 # 既存の Go 埋め込み用フロントエンド成果物をそのまま Static Assets として配信する。
 # フロントエンドの二重管理を避けるため、web/frontend のビルド成果物を直接参照する。
