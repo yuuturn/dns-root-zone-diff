@@ -1,4 +1,4 @@
-.PHONY: build build-linux test lint fmt vet secrets ci clean deploy frontend-install frontend-build frontend-check worker-test
+.PHONY: build build-linux test lint fmt vet secrets ci clean deploy frontend-install frontend-build frontend-check worker-test worker-deploy backup-deploy
 
 BINARY       := dns-root-diff
 FRONTEND_DIR := web/frontend
@@ -47,3 +47,10 @@ deploy:
 
 worker-test:
 	node --test web/worker/test/*.test.mjs
+
+worker-deploy:
+	npx wrangler deploy --config web/worker/wrangler.toml
+
+# R2 バックアップ用スクリプトと systemd unit を VPS に配置する (deploy/deploy.env を使用)
+backup-deploy:
+	./deploy/backup-deploy.sh

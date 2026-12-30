@@ -430,6 +430,8 @@ sudo systemctl status dns-root-diff-backup.service --no-pager
 
 `R2_REMOTE` must match the rclone remote/bucket (e.g. `r2:dns-root-zone-diff`). The backup uses `rclone copy`, so files deleted on the VPS are not removed from R2. Temporary `.tmp-*` files are excluded.
 
+After the initial setup, run `make backup-deploy` from your local machine to update the backup scripts and systemd units on the VPS. Existing `/etc/dns-root-diff/backup.env` and `/etc/dns-root-diff/rclone.conf` files are not overwritten.
+
 ### 3. Backing up `config.yaml` (secrets)
 
 `config.yaml` contains notifier credentials and refreshed X OAuth 2.0 tokens. Do not store it in R2; keep a copy in a restricted location such as Google Drive or a local PC (encrypted if possible, never committed to Git).
@@ -459,10 +461,11 @@ The restore includes baseline snapshots (`root.zone`, `root-anchors.xml`, `tlds-
 `web/worker/` contains a Workers implementation that serves the existing frontend as Static Assets and answers `/api/*` from R2. If the VPS fails, point DNS to the Worker to keep the Web UI available.
 
 ```bash
-# Log in to wrangler first (npx wrangler login)
-npx wrangler deploy --config web/worker/wrangler.toml
+# Log in to wrangler first (npx wrangler login --device, etc.)
+make worker-deploy
 ```
 
 Set `bucket_name` in `web/worker/wrangler.toml` to your R2 bucket and uncomment `routes` if you want a custom domain. The Worker API matches the JSON shapes, pagination, and ETags of [`internal/web/server.go`](internal/web/server.go).
+If you change `web/frontend/` or `web/worker/`, run `make worker-deploy` to update the Worker standby as well. `make deploy` only updates the Go binary on the VPS.
 
 Note: Cloudflare Workers Free has a 10ms CPU limit per invocation, so parsing a 3MB root zone diff detail (`/api/diffs/{id}`) may hit the limit. Use Workers Paid ($5/month) or store a compact substantive-changes-only JSON in R2 if needed.
