@@ -1,4 +1,4 @@
-.PHONY: build build-linux test lint fmt vet secrets ci clean deploy frontend-install frontend-build frontend-check worker-test worker-deploy backup-deploy
+.PHONY: build build-linux test lint fmt vet secrets ci clean deploy vps-deploy frontend-install frontend-build frontend-check worker-test worker-deploy backup-deploy
 
 BINARY       := dns-root-diff
 FRONTEND_DIR := web/frontend
@@ -42,8 +42,11 @@ frontend-check:
 
 # deploy.sh がクロスコンパイル・scp・restorecon・daemon-reload・restart を行う。
 # 接続先は deploy/deploy.env (gitignore 済み) か環境変数で指定する。
-deploy:
+vps-deploy:
 	./deploy/deploy.sh
+
+# VPS の Go バイナリと Cloudflare Workers 予備系をまとめてデプロイする。
+deploy: vps-deploy worker-deploy
 
 worker-test:
 	node --test web/worker/test/*.test.mjs

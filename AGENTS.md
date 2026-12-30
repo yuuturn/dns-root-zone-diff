@@ -68,12 +68,13 @@ https://www.internic.net/domain/root.zone ・ root anchors ・ IANA TLD リス�
 make deploy
 ```
 
-`make deploy` は `deploy/deploy.sh` を呼ぶ (Makefile 内に重複ロジックを持たない)。
+`make deploy` は `vps-deploy` と `worker-deploy` を実行する。
+`make vps-deploy` は `deploy/deploy.sh` を呼ぶ (Makefile 内に重複ロジックを持たない)。
+`make worker-deploy` は Cloudflare Workers 予備系をデプロイする (`npx wrangler deploy --config web/worker/wrangler.toml`)。
 
 BCP 用の追加ターゲット:
 
 - `make backup-deploy`: R2 バックアップ用スクリプトと systemd unit を VPS に配置する (`deploy/backup-deploy.sh`、既存の `backup.env` / `rclone.conf` は上書きしない)
-- `make worker-deploy`: Cloudflare Workers 予備系をデプロイする (`npx wrangler deploy --config web/worker/wrangler.toml`)
 
 VPS では事前に `/etc/dns-root-diff/config.yaml` を配置し、`dns-root-diff` ユーザーが読み取り・書き込みできる必要がある (OAuth トークンの書き戻しに使う)。
 

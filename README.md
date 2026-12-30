@@ -391,10 +391,11 @@ Then from a development machine (macOS arm64 cross-compiles to linux/amd64):
 ```bash
 cp deploy/deploy.env.example deploy/deploy.env
 # edit DEPLOY_HOST in deploy/deploy.env (this file is gitignored)
+# Deploy the VPS Go binary and the Cloudflare Workers standby together
 make deploy
 ```
 
-Deploy settings (`DEPLOY_HOST`, `BINARY`, `REMOTE_BIN`, `SERVICE`) live outside the script. [`deploy/deploy.sh`](deploy/deploy.sh) loads `deploy/deploy.env` when it exists, and environment variables take precedence (for example `DEPLOY_HOST=other-host make deploy`). `DEPLOY_HOST` is required, so the script exits with an error when it is unset. `make deploy` runs [`deploy/deploy.sh`](deploy/deploy.sh) (cross-compile, scp, `restorecon` when available, `daemon-reload`, restart, status).
+Deploy settings (`DEPLOY_HOST`, `BINARY`, `REMOTE_BIN`, `SERVICE`) live outside the script. [`deploy/deploy.sh`](deploy/deploy.sh) loads `deploy/deploy.env` when it exists, and environment variables take precedence (for example `DEPLOY_HOST=other-host make vps-deploy`). `DEPLOY_HOST` is required, so the script exits with an error when it is unset. `make deploy` runs both `vps-deploy` and `worker-deploy`. `make vps-deploy` runs [`deploy/deploy.sh`](deploy/deploy.sh) to update only the VPS Go binary (cross-compile, scp, `restorecon` when available, `daemon-reload`, restart, status), while `make worker-deploy` updates the Cloudflare Workers standby.
 
 ## BCP (Backup and Disaster Recovery)
 
@@ -467,5 +468,6 @@ make worker-deploy
 
 Set `bucket_name` in `web/worker/wrangler.toml` to your R2 bucket and uncomment `routes` if you want a custom domain. The Worker API matches the JSON shapes, pagination, and ETags of [`internal/web/server.go`](internal/web/server.go).
 If you change `web/frontend/` or `web/worker/`, run `make worker-deploy` to update the Worker standby as well. `make deploy` only updates the Go binary on the VPS.
+If you change `web/frontend/` or `web/worker/`, run `make worker-deploy` to update the Worker standby as well. `make vps-deploy` only updates the Go binary on the VPS; `make deploy` runs both `vps-deploy` and `worker-deploy`.
 
 Note: Cloudflare Workers Free has a 10ms CPU limit per invocation, so parsing a 3MB root zone diff detail (`/api/diffs/{id}`) may hit the limit. Use Workers Paid ($5/month) or store a compact substantive-changes-only JSON in R2 if needed.
