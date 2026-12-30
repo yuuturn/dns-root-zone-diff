@@ -409,6 +409,7 @@ To protect against VPS data loss, `/var/lib/dns-root-diff` is mirrored one-way t
 1. Create an R2 bucket (e.g. `dns-root-zone-diff`).
 2. Create a bucket-scoped API token with Object Read & Write.
 3. Install `rclone` on the VPS and place `/etc/dns-root-diff/rclone.conf` (see [`deploy/rclone.conf.example`](deploy/rclone.conf.example)). Use mode `640`, owner `root:dns-root-diff`.
+   R2 does not support S3 ACLs, so do not set `acl` in the config.
 
 ### 2. Installing the backup on the VPS
 

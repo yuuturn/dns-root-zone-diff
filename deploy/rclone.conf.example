@@ -11,5 +11,5 @@ access_key_id = <R2_ACCESS_KEY_ID>
 secret_access_key = <R2_SECRET_ACCESS_KEY>
 endpoint = https://<ACCOUNT_ID>.r2.cloudflarestorage.com
 region = auto
-acl = private
+# R2 は S3 ACL 非対応のため acl は設定しない (設定すると 403 になる場合がある)
 no_check_bucket = true

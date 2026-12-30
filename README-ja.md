@@ -466,6 +466,7 @@ VPS のデータロストに備え、VPS 上の `/var/lib/dns-root-diff` を Clo
 3. VPS に `rclone` をインストールし、`/etc/dns-root-diff/rclone.conf` を配置する。
    雛形は [`deploy/rclone.conf.example`](deploy/rclone.conf.example)。
    パーミッションは `640`、所有者は `root:dns-root-diff` にする。
+   R2 は S3 ACL 非対応のため `acl` は設定しないこと。
 
 ### 2. VPS へのバックアップ導入手順
 
