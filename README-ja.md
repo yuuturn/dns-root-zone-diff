@@ -461,11 +461,12 @@ VPS のデータロストに備え、VPS 上の `/var/lib/dns-root-diff` を Clo
 
 ### 1. R2 バケットと rclone 設定 (初回のみ)
 
-1. Cloudflare R2 にバケット (例: `dns-root-diff`) を作成する。
+1. Cloudflare R2 にバケット (例: `dns-root-zone-diff`) を作成する。
 2. 対象バケット限定の API トークン (Object Read & Write) を作成する。
 3. VPS に `rclone` をインストールし、`/etc/dns-root-diff/rclone.conf` を配置する。
    雛形は [`deploy/rclone.conf.example`](deploy/rclone.conf.example)。
    パーミッションは `640`、所有者は `root:dns-root-diff` にする。
+   R2 は S3 ACL 非対応のため `acl` は設定しないこと。
 
 ### 2. VPS へのバックアップ導入手順
 
@@ -485,7 +486,7 @@ sudo systemctl status dns-root-diff-backup.service --no-pager
 ```
 
 `backup.env` の `R2_REMOTE` は `rclone.conf` のセクション名とバケット名を合わせて指定する
-(例: `r2:dns-root-diff`)。バックアップは `rclone copy` のため、VPS 側でファイルが削除されても
+(例: `r2:dns-root-zone-diff`)。バックアップは `rclone copy` のため、VPS 側でファイルが削除されても
 R2 側のバックアップは消えない。書き込み途中の `.tmp-*` は除外される。
 
 ### 3. `config.yaml` の退避 (秘密情報)

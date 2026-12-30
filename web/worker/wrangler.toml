@@ -1,6 +1,6 @@
 name = "dns-root-diff-web"
 main = "src/index.js"
-compatibility_date = "2026-12-31"
+compatibility_date = "2026-12-30"
 
 # 既存の Go 埋め込み用フロントエンド成果物をそのまま Static Assets として配信する。
 # フロントエンドの二重管理を避けるため、web/frontend のビルド成果物を直接参照する。
@@ -9,10 +9,10 @@ directory = "../../internal/web/static"
 binding = "ASSETS"
 
 # VPS から rclone でミラーしたバケットをバインドする。
-# bucket_name は実際の R2 バケット名に合わせて変更すること。
+# bucket_name は実際の R2 バケット名に合わせて変更すること (例: dns-root-zone-diff)。
 [[r2_buckets]]
 binding = "DATA"
-bucket_name = "dns-root-diff"
+bucket_name = "dns-root-zone-diff"
 
 # 予備系をカスタムドメインで公開する場合は routes を有効化する。
 # routes = [

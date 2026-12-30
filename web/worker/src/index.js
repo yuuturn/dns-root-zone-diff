@@ -85,6 +85,11 @@ async function handleList(request, env, dir) {
   } catch {
     return jsonResponse({ error: "failed to list diffs" }, 500);
   }
+  // 履歴がまだ 0 件のディレクトリは R2 に存在しない (空ディレクトリは保存されない)。
+  // VPS 版の History.List と同様に、インデックスが無い場合は空一覧として扱う。
+  if (headers === null) {
+    headers = [];
+  }
   if (!Array.isArray(headers)) {
     return jsonResponse({ error: "failed to list diffs" }, 500);
   }
